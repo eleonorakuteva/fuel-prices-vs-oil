@@ -7,6 +7,9 @@ import pandas as pd
 # Folder with the raw data files: <project root>/data
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
+# 1 barrel of oil = 158.987 litres
+BARREL_IN_LITRES = 158.987
+
 
 def load_fred_series(series_id, new_name):
     """Load one daily series downloaded from FRED as a CSV file.
@@ -87,3 +90,52 @@ def load_oil_bulletin(country_code):
     df = df.reindex(all_mondays)
     df.index.name = "date"
     return df
+
+
+def brent_to_eur_per_litre(brent_usd, usd_per_eur):
+    """Convert daily Brent prices from USD per barrel to EUR per litre.
+
+    Each price is converted with the exchange rate of the same day.
+    Days that have only a Brent price or only an exchange rate
+    (the two series have different holiday calendars) are dropped.
+
+    Parameters
+    ----------
+    brent_usd : pandas.Series
+        Daily Brent price in USD per barrel, indexed by date.
+    usd_per_eur : pandas.Series
+        Daily exchange rate in USD per 1 EUR, indexed by date.
+
+    Returns
+    -------
+    pandas.Series
+        Daily Brent price in EUR per litre ("brent_eur_per_l").
+    """
+    # Keep only the days that have both a Brent price and an exchange rate
+    common_days = brent_usd.index.intersection(usd_per_eur.index)
+
+    brent_eur = brent_usd.loc[common_days] / usd_per_eur.loc[common_days] / BARREL_IN_LITRES
+    brent_eur = brent_eur.rename("brent_eur_per_l")
+    return brent_eur
+
+
+def weekly_mean_before_monday(daily):
+    """Average a daily series over the week before each Monday.
+
+    The value for Monday D is the mean of all days from the previous
+    Monday (D - 7 days) up to Sunday (D - 1 day). For trading data this
+    means the trading days Monday to Friday of the previous week.
+
+    Parameters
+    ----------
+    daily : pandas.Series
+        Daily values indexed by date.
+
+    Returns
+    -------
+    pandas.Series
+        Weekly values indexed by Monday dates.
+    """
+    weekly = daily.resample("W-MON", closed="left", label="right").mean()
+    weekly.index.name = "date"
+    return weekly
