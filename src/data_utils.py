@@ -139,3 +139,33 @@ def weekly_mean_before_monday(daily):
     weekly = daily.resample("W-MON", closed="left", label="right").mean()
     weekly.index.name = "date"
     return weekly
+
+
+def merge_oil_and_fuel(oil_weekly, fuel_weekly, warm_up_weeks=52):
+    """Combine weekly oil and fuel prices into one table.
+
+    The table starts `warm_up_weeks` before the first fuel price, so that
+    lagged oil price changes are available from the very first fuel week.
+    In these warm-up weeks the fuel columns are empty (NaN).
+
+    Parameters
+    ----------
+    oil_weekly : pandas.Series
+        Weekly oil price indexed by Monday dates.
+    fuel_weekly : pandas.DataFrame
+        Weekly fuel prices indexed by Monday dates.
+    warm_up_weeks : int, default 52
+        Number of weeks of oil history to keep before the first fuel price.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per Monday: the oil column followed by the fuel columns.
+    """
+    start_date = fuel_weekly.index.min() - pd.Timedelta(weeks=warm_up_weeks)
+    end_date = fuel_weekly.index.max()
+
+    # Left join: keep every oil week, add fuel prices where they exist
+    weekly = oil_weekly.to_frame().join(fuel_weekly, how="left")
+    weekly = weekly.loc[start_date:end_date]
+    return weekly
