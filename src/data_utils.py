@@ -169,3 +169,39 @@ def merge_oil_and_fuel(oil_weekly, fuel_weekly, warm_up_weeks=52):
     weekly = oil_weekly.to_frame().join(fuel_weekly, how="left")
     weekly = weekly.loc[start_date:end_date]
     return weekly
+
+
+def find_isolated_spikes(prices, min_jump=0.05, max_neighbour_gap=0.02):
+    """Find weekly prices that look like data entry errors (isolated one-week spikes).
+
+    A price is flagged when it differs by more than `min_jump` from both the
+    previous and the next week, in the same direction, while the previous and
+    the next week are within `max_neighbour_gap` of each other. A real market
+    move does not jump for one week and then return to the old level.
+
+    Parameters
+    ----------
+    prices : pandas.DataFrame
+        Weekly prices on a full weekly calendar, one column per fuel.
+    min_jump : float, default 0.05
+        Minimum relative difference from each neighbour (0.05 = 5%).
+    max_neighbour_gap : float, default 0.02
+        Maximum relative difference between the two neighbours (0.02 = 2%).
+
+    Returns
+    -------
+    pandas.DataFrame
+        Same shape as `prices`: True where a price is flagged, otherwise False.
+    """
+    previous = prices.shift(1)    # the price one week earlier
+    following = prices.shift(-1)  # the price one week later
+
+    jump_from_previous = (prices - previous) / previous
+    jump_to_following = (prices - following) / following
+    neighbour_gap = (following - previous).abs() / previous
+
+    is_spike = ((jump_from_previous.abs() > min_jump)
+                & (jump_to_following.abs() > min_jump)
+                & (jump_from_previous * jump_to_following > 0)  # same sign: up-down or down-up
+                & (neighbour_gap < max_neighbour_gap))
+    return is_spike
