@@ -32,7 +32,7 @@ def asymmetric_lags(oil_change, k):
     return pd.DataFrame(columns)
 
 
-def fit_asymmetric_model(fuel_change, oil_change, k, weeks):
+def fit_asymmetric_model(fuel_change, oil_change, k, weeks, hac_lags=None):
     """Estimate the asymmetric pass-through model of Section 1.3 by OLS.
 
     Parameters
@@ -47,11 +47,103 @@ def fit_asymmetric_model(fuel_change, oil_change, k, weeks):
     weeks : pandas.Index
         The weeks used for the estimation. Passing the same weeks for every
         k keeps the models comparable.
+    hac_lags : int or None, default None
+        None gives ordinary standard errors. A number gives Newey-West (HAC)
+        standard errors that allow for changing variance and for
+        autocorrelation up to this many weeks. The coefficients are the same
+        in both cases.
 
     Returns
     -------
     statsmodels.regression.linear_model.RegressionResults
-        The fitted model (ordinary standard errors).
+        The fitted model.
     """
     regressors = sm.add_constant(asymmetric_lags(oil_change, k).loc[weeks])
-    return sm.OLS(fuel_change.loc[weeks], regressors).fit()
+    model = sm.OLS(fuel_change.loc[weeks], regressors)
+
+    if hac_lags is None:
+        return model.fit()
+    return model.fit(cov_type="HAC", cov_kwds={"maxlags": hac_lags})
+
+
+def test_symmetry(result, k):
+    """Wald test of H0: the sum of the beta_up equals the sum of the beta_down.
+
+    Parameters
+    ----------
+    result : statsmodels.regression.linear_model.RegressionResults
+        A model fitted with `fit_asymmetric_model`.
+    k : int
+        Largest lag in weeks used in that model.
+
+    Returns
+    -------
+    dict
+        "sum_up" and "sum_down" (cumulative pass-through after k weeks),
+        "difference" (sum_up - sum_down), "std_error" of the difference,
+        "ci_low" and "ci_high" (95% confidence interval of the difference),
+        "wald_statistic" and "p_value" of the two-sided test.
+    """
+    up_columns = [f"oil_up_{i}" for i in range(k + 1)]
+    down_columns = [f"oil_down_{i}" for i in range(k + 1)]
+
+    # The hypothesis as text, e.g. "oil_up_0 + oil_up_1 - oil_down_0 - oil_down_1 = 0"
+    hypothesis = " + ".join(up_columns) + " - " + " - ".join(down_columns) + " = 0"
+
+    difference = result.t_test(hypothesis)  # estimate and standard error of the difference
+    wald = result.wald_test(hypothesis, scalar=True)
+    ci_low, ci_high = difference.conf_int(alpha=0.05)[0]  # 95% confidence interval for the difference
+
+    return {
+        "sum_up": result.params[up_columns].sum(),
+        "sum_down": result.params[down_columns].sum(),
+        "difference": float(difference.effect[0]),
+        "std_error": float(difference.sd[0, 0]),
+        "ci_low": float(ci_low),
+        "ci_high": float(ci_high),
+        "wald_statistic": float(wald.statistic),
+        "p_value": float(wald.pvalue),
+    }
+
+
+def cumulative_response(result, k):
+    """Cumulative pass-through of oil price increases and decreases, week by week.
+
+    For every horizon h = 0, ..., k the cumulative pass-through is the sum of
+    the coefficients of lags 0 to h. Each sum and the difference between the
+    two sums get a 95% confidence interval and a p-value (two-sided test of
+    "the sum equals zero" or "the difference equals zero").
+
+    Parameters
+    ----------
+    result : statsmodels.regression.linear_model.RegressionResults
+        A model fitted with `fit_asymmetric_model`.
+    k : int
+        Largest lag in weeks used in that model.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per horizon h (index). For each of "up", "down" and
+        "difference": the estimate and the columns "<name>_low" and
+        "<name>_high" of its confidence interval; plus "difference_p_value".
+    """
+    rows = []
+    for h in range(k + 1):
+        up = " + ".join(f"oil_up_{i}" for i in range(h + 1))
+        down = " + ".join(f"oil_down_{i}" for i in range(h + 1))
+        tests = {
+            "up": result.t_test(f"{up} = 0"),
+            "down": result.t_test(f"{down} = 0"),
+            "difference": result.t_test(f"{up} - ({down}) = 0"),
+        }
+
+        row = {"h": h}
+        for name, test in tests.items():
+            low, high = test.conf_int(alpha=0.05)[0]
+            row[name] = float(test.effect[0])
+            row[f"{name}_low"] = float(low)
+            row[f"{name}_high"] = float(high)
+        row["difference_p_value"] = float(tests["difference"].pvalue)
+        rows.append(row)
+    return pd.DataFrame(rows).set_index("h")

@@ -17,6 +17,10 @@ LABELS = {
     "diesel_eur_per_l": "Diesel, pre-tax",
 }
 
+# Colours and names for the response to oil price increases and decreases
+DIRECTION_COLOURS = {"up": "#d63031", "down": "#6c5ce7"}   # red, purple
+DIRECTION_LABELS = {"up": "Oil price increases", "down": "Oil price decreases"}
+
 # Major oil market events (approximate periods): (label, start, end)
 CRISES = [
     ("Financial\ncrisis", "2008-07-01", "2009-02-28"),
