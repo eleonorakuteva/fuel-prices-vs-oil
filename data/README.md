@@ -10,6 +10,6 @@ All files were downloaded on 2026-11-28.
 
 ## Notes
 
-- In the Oil Bulletin workbook, the sheets `Prices with taxes` and `Prices wo taxes` hold one block of columns per country (`BG_`, `DE_`, ...). Dates are Excel serial numbers, e.g. 46349 = 2026-11-23.
+- In the Oil Bulletin workbook, the sheets `Prices with taxes` and `Prices wo taxes` hold one block of columns per country (`BG_`, `DE_`, ...). The first column holds the dates, newest first. Excel stores them as serial numbers (e.g. 46349 = 2026-11-23), but pandas with `openpyxl` reads them directly as dates, so no conversion is needed.
 - Reading the `.xlsx` file with pandas requires `openpyxl`.
 - 1 barrel = 158.987 litres.
