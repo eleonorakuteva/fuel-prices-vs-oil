@@ -32,6 +32,22 @@ def asymmetric_lags(oil_change, k):
     return pd.DataFrame(columns)
 
 
+def newey_west_lags(n):
+    """Rule-of-thumb maximum lag for HAC standard errors (Newey and West, 1994).
+
+    Parameters
+    ----------
+    n : int
+        Number of observations.
+
+    Returns
+    -------
+    int
+        floor(4 * (n / 100) ** (2 / 9)).
+    """
+    return int(4 * (n / 100) ** (2 / 9))
+
+
 def fit_asymmetric_model(fuel_change, oil_change, k, weeks, hac_lags=None):
     """Estimate the asymmetric pass-through model of Section 1.3 by OLS.
 
@@ -147,3 +163,39 @@ def cumulative_response(result, k):
         row["difference_p_value"] = float(tests["difference"].pvalue)
         rows.append(row)
     return pd.DataFrame(rows).set_index("h")
+
+
+def summarise_model(fuel_change, oil_change, k, weeks):
+    """Fit the main model and collect the results compared in the robustness checks.
+
+    The model is fitted with HAC standard errors (lag from `newey_west_lags`),
+    then tested with `test_symmetry` and `cumulative_response`.
+
+    Parameters
+    ----------
+    fuel_change, oil_change, k, weeks
+        As in `fit_asymmetric_model`.
+
+    Returns
+    -------
+    dict
+        "k", "weeks", "sum_up", "sum_down", "difference", "ci_low", "ci_high",
+        "p_value" (Wald test of Section 8.2) and the p-values of the speed
+        difference at horizons 0 and 1 (Section 8.3).
+    """
+    result = fit_asymmetric_model(fuel_change, oil_change, k, weeks,
+                                  hac_lags=newey_west_lags(len(weeks)))
+    test = test_symmetry(result, k)
+    response = cumulative_response(result, k)
+    return {
+        "k": k,
+        "weeks": int(result.nobs),
+        "sum_up": test["sum_up"],
+        "sum_down": test["sum_down"],
+        "difference": test["difference"],
+        "ci_low": test["ci_low"],
+        "ci_high": test["ci_high"],
+        "p_value": test["p_value"],
+        "speed p (h = 0)": response.loc[0, "difference_p_value"],
+        "speed p (h = 1)": response.loc[1, "difference_p_value"],
+    }
